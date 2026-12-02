@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SolSentry — Autonomous Solana New-Token Risk Agent</title>
+<meta name="description" content="SolSentry is an autonomous agent that watches Solana's long tail: it discovers newly active tokens via the CoinGecko API, verifies them on-chain with Solana RPC, and publishes transparent risk scores with a full reasoning trace.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 34 34'%3E%3Cpath d='M17 2 30 8v10c0 8-5.6 12.4-13 14C9.6 30.4 4 26 4 18V8L17 2Z' fill='%2314F195'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <span class="logo" aria-hidden="true">
+      <svg width="34" height="34" viewBox="0 0 34 34" fill="none"><path d="M17 2 30 8v10c0 8-5.6 12.4-13 14C9.6 30.4 4 26 4 18V8L17 2Z" fill="#14F195" opacity="0.9"/><path d="M11 17.5 15.5 22 24 12" stroke="#0b1020" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </span>
+    <div>
+      <h1>SolSentry</h1>
+      <p class="tagline">Autonomous new-token risk agent for Solana&rsquo;s long tail</p>
+    </div>
+  </div>
+  <div class="status-pills" id="statusPills">
+    <span class="pill" id="pillAgent" title="Agent state">AGENT: BOOTING</span>
+    <span class="pill" id="pillCg" title="CoinGecko API status">COINGECKO: —</span>
+    <span class="pill" id="pillRpc" title="Solana RPC status">SOLANA RPC: —</span>
+  </div>
+</header>
+
+<main>
+  <!-- Agent console -->
+  <section class="card console" aria-label="Agent console">
+    <div class="console-head">
+      <h2>Agent console</h2>
+      <span class="muted" id="lastScan">Last scan: —</span>
+    </div>
+    <ol class="steps" id="steps">
+      <li data-step="discover"><span class="dot"></span>Discover<span class="step-note" id="note-discover"></span></li>
+      <li data-step="fetch"><span class="dot"></span>Fetch market data<span class="step-note" id="note-fetch"></span></li>
+      <li data-step="verify"><span class="dot"></span>Verify on-chain<span class="step-note" id="note-verify"></span></li>
+      <li data-step="score"><span class="dot"></span>Score &amp; reason<span class="step-note" id="note-score"></span></li>
+      <li data-step="publish"><span class="dot"></span>Publish<span class="step-note" id="note-publish"></span></li>
+    </ol>
+    <p class="thinking" id="thinking">Booting the agent…</p>
+    <div class="stats">
+      <div class="stat"><span class="stat-num" id="statScanned">0</span><span class="stat-label">tokens scanned</span></div>
+      <div class="stat"><span class="stat-num" id="statPublished">0</span><span class="stat-label">risk scores published</span></div>
+      <div class="stat"><span class="stat-num" id="statCycles">0</span><span class="stat-label">scan cycles</span></div>
+      <div class="stat"><span class="stat-num" id="statHigh">0</span><span class="stat-label">high / extreme risk</span></div>
+      <div class="stat"><span class="stat-num" id="statCalls">0</span><span class="stat-label">CoinGecko calls this session</span></div>
+    </div>
+    <div class="controls">
+      <button id="btnScan" class="btn primary">Run scan now</button>
+      <label class="ctl">Scan every
+        <select id="selInterval">
+          <option value="60000">60 s</option>
+          <option value="90000" selected>90 s</option>
+          <option value="180000">3 min</option>
+          <option value="300000">5 min</option>
+        </select>
+      </label>
+      <label class="ctl">Deep-checks per cycle
+        <select id="selDeep">
+          <option value="1">1</option>
+          <option value="2" selected>2</option>
+          <option value="3">3</option>
+        </select>
+      </label>
+      <button id="btnKey" class="btn">CoinGecko API key…</button>
+      <button id="btnClear" class="btn danger">Clear saved data</button>
+    </div>
+    <div class="keybox hidden" id="keyBox">
+      <p><strong>Optional CoinGecko API key.</strong> The public API works without one, but a key (e.g. the free Analyst key for this hackathon) raises the rate limit and unlocks faster scans. The key is stored only in <em>your</em> browser&rsquo;s local storage and is sent only to CoinGecko. It is never saved in the repo. Pick the key type: Demo keys use the public API, Pro / Analyst keys use the Pro API — a Pro key sent to the public API is rejected.</p>
+      <div class="keyrow">
+        <label class="ctl">Key type
+          <select id="selKeyType">
+            <option value="demo">Demo key — api.coingecko.com</option>
+            <option value="pro">Pro / Analyst key — pro-api.coingecko.com</option>
+          </select>
+        </label>
+      </div>
+      <div class="keyrow">
+        <input type="password" id="inpKey" placeholder="Paste CoinGecko API key (optional)" autocomplete="off" spellcheck="false">
+        <button id="btnSaveKey" class="btn primary">Save key</button>
+        <button id="btnRemoveKey" class="btn danger">Remove key</button>
+      </div>
+      <p class="muted" id="keyStatus">No key set — running on the public CoinGecko API.</p>
+    </div>
+  </section>
+
+  <!-- Live risk feed -->
+  <section aria-label="Live risk feed">
+    <div class="section-head">
+      <h2>Live risk feed</h2>
+      <span class="muted" id="feedMeta">Waiting for the first scan…</span>
+    </div>
+    <div class="feed" id="feed"></div>
+    <p class="empty" id="feedEmpty">No scores yet. The agent is scanning CoinGecko&rsquo;s Solana long tail — the first scores appear here within a minute, with every number traceable to its source.</p>
+  </section>
+
+  <!-- Action log -->
+  <section class="card" aria-label="Agent action log">
+    <div class="section-head">
+      <h2>Agent action log</h2>
+      <span class="muted">Everything the agent does, in order — nothing hidden.</span>
+    </div>
+    <ol class="log" id="log"></ol>
+  </section>
+
+  <!-- How it works -->
+  <section class="card how" aria-label="How it works">
+    <h2>How the agent works</h2>
+    <div class="how-grid">
+      <div><h3>1 · Discover</h3><p>Each cycle the agent pulls <code>/search/trending</code> and <code>/coins/markets</code> (Solana ecosystem, smallest caps first and highest volume) from the CoinGecko API, and ranks candidates by volatility, volume and market cap — the long tail, not the top 10.</p></div>
+      <div><h3>2 · Fetch</h3><p>For each candidate it fetches full market data via <code>/coins/{id}</code> and reads the token&rsquo;s Solana contract address from the coin&rsquo;s platform data.</p></div>
+      <div><h3>3 · Verify on-chain</h3><p>It queries public Solana RPC directly: <code>getAccountInfo</code> on the mint (mint &amp; freeze authority), <code>getTokenLargestAccounts</code> (holder concentration) and <code>getTokenSupply</code>. No authority is assumed — a failed check is reported as unverified, never as safe.</p></div>
+      <div><h3>4 · Score &amp; publish</h3><p>A transparent 0–100 risk score is computed from the live numbers. Every factor, its value and its points are shown on the card, with links to the CoinGecko page and Solscan. The agent never trades and never touches funds — its actions are scanning, verifying, scoring and publishing.</p></div>
+    </div>
+    <h3>Scoring rubric (risk points, higher = riskier)</h3>
+    <table class="rubric">
+      <tr><th>Factor</th><th>Condition</th><th>Points</th></tr>
+      <tr><td>Mint authority</td><td>Still live (supply can be inflated)</td><td>+25</td></tr>
+      <tr><td>Freeze authority</td><td>Still live (accounts can be frozen)</td><td>+10</td></tr>
+      <tr><td>Holder concentration</td><td>Top-10 holders &gt; 70% / 50–70% / 30–50%</td><td>+20 / +14 / +8</td></tr>
+      <tr><td>Market cap</td><td>&lt; $100k / $100k–$1M / $1M–$10M</td><td>+12 / +8 / +3</td></tr>
+      <tr><td>24h move</td><td>|change| ≥ 100% / 50–100% / 25–50%</td><td>+12 / +8 / +4</td></tr>
+      <tr><td>Liquidity</td><td>24h volume / market cap &lt; 0.02</td><td>+8</td></tr>
+      <tr><td>ATH drawdown</td><td>More than 95% below all-time high</td><td>+5</td></tr>
+      <tr><td>Supply overhang</td><td>Circulating &lt; 10% of total supply</td><td>+5</td></tr>
+    </table>
+    <p class="muted">Verdicts: 0–24 Low · 25–49 Moderate · 50–74 High · 75–100 Extreme. Scores are automated estimates from public data — not investment advice.</p>
+  </section>
+</main>
+
+<footer>
+  <p>Market data by <a href="https://www.coingecko.com/en/api" target="_blank" rel="noopener">CoinGecko API</a> · On-chain data via public Solana RPC · Built 2–14 Dec 2026 for the CoinGecko × Superteam <strong>Long Tail</strong> hackathon, AI Agents track.</p>
+  <p class="muted">SolSentry never holds or moves funds. Risk scores are automated estimates from public data, not investment advice. Do your own research.</p>
+</footer>
+
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
